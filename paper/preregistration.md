@@ -42,7 +42,7 @@ runs have started must be recorded in the amendment log at the bottom.
   this document, which adds `subagent_tokens`. A commit cannot state its own
   hash, so the hash is written into this line by the commit immediately after
   it, which touches this document and nothing else and therefore does not move
-  the harness again. HASH_PENDING.
+  the harness again. That commit is `e7e2df2`.
 - This moved off `3348aee` ("harness v0.1.0"), where the study was originally
   frozen, under the Phase 1 amendments logged at the bottom of this document.
   Those amendments changed the prompt generator, the result schema and one task
@@ -52,7 +52,7 @@ runs have started must be recorded in the amendment log at the bottom.
 - What did not change since `3348aee`: `harness/metrics.py` is byte identical,
   and so is every `tasks/*/ground_truth.json`. No metric definition, no
   tolerance and no scoring path was touched. Verify with
-  `git diff 3348aee <pinned commit> -- harness/metrics.py tasks/*/ground_truth.json`,
+  `git diff 3348aee e7e2df2 -- harness/metrics.py tasks/*/ground_truth.json`,
   which returns empty.
 - Two analysis scripts named in this document, `scripts/compute_summary.py` and
   `scripts/bootstrap_wrs.py`, are added before execution. Both are additive:
