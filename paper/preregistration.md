@@ -40,6 +40,10 @@ runs have started must be recorded in the amendment log at the bottom.
 - Isolation: fresh context per run, no shared memory, interleaved arm order.
 - Harness version: commit `3348aee` ("harness v0.1.0"). The tasks, the prompt
   generator, the metric code, and the tolerances are all frozen at this commit.
+  Two analysis scripts named in this document, `scripts/compute_summary.py` and
+  `scripts/bootstrap_wrs.py`, are added before execution. Both are additive:
+  they read outputs and write new files, and neither changes a task, a prompt,
+  a tolerance, or any scoring path.
 - Test suite: `python3 -m pytest tests -q` passes (12 tests) at this commit.
 
 ## Metrics
@@ -65,6 +69,51 @@ for convenience.
   averaged away. `stability` is `exp(-robust_spread / tolerance_rel)`.
 
 Arm level figures are unweighted means of the per task figures.
+
+## Secondary measures: compute
+
+Adaptive thinking is a confound in this design. The spec prompt is longer than
+the bare prompt and asks for a named method, a residual diagnostic, and an
+independent second route. Any of that may cause the model to think longer and
+to make more tool calls. If the spec arm scores higher, the study on its own
+cannot tell whether specification helped or whether the spec arm simply bought
+more compute. So compute is measured and reported, not left implicit.
+
+Every run records three compute fields in `result.json`:
+
+- `wall_seconds`: elapsed seconds for the run, as observed by the agent.
+- `tool_calls`: count of tool invocations the agent made during the run.
+- `thinking_tokens`: thinking tokens consumed by the run.
+
+`wall_seconds` and `tool_calls` are already in the `OPTIONAL` tuple of
+`harness/schema.py`. `thinking_tokens` is not, and is carried as an extra key;
+`schema.validate` checks required fields and value types and does not reject
+unknown keys, so this does not change validation behaviour and the harness is
+not modified.
+
+An honest caveat, recorded before execution rather than discovered after.
+Thinking tokens may not be observable from inside the run. The agent executing
+a run has no tool that reports its own token usage, and the harness never calls
+the model, so it cannot capture usage either. If a run cannot observe the
+figure, it writes `thinking_tokens: null` rather than an estimate. Guessing a
+number here would be worse than not having one. Should the field come back null
+across the board, `wall_seconds` and `tool_calls` are the compute measures the
+study actually reports, and the paper says so plainly instead of implying a
+token measurement that was never made.
+
+Compute is summarised per task and per arm by `scripts/compute_summary.py`,
+written and committed before execution, which reads the `result.json` files
+directly and writes `results/compute.json`. It does not touch
+`results/metrics.json` or `results/tables.md`, and it does not change any
+score. Median and interquartile range are reported for each field, since a
+single stalled run would drag a mean around.
+
+Arm level compute is reported alongside arm level WRS in the same table, so a
+reader sees both numbers at once. If the spec arm beats the bare arm on WRS
+while also consuming substantially more compute, the result is reported as
+confounded, and the paper says that the effect cannot be attributed to
+specification alone on this evidence. That statement is preregistered here so
+it cannot be quietly softened later.
 
 ## Tolerances
 
@@ -114,8 +163,49 @@ bounded; it will be reported as a ratio between arms, and a ratio between 0.8
 and 1.25 will be called no meaningful difference.
 
 With ten runs per cell, one run moves correct_rate by 0.1, so this study can
-see a large effect and cannot see a small one. No significance test is
-planned, and none will be reported. The numbers are descriptive.
+see a large effect and cannot see a small one.
+
+## Uncertainty on the arm level WRS difference
+
+The headline number is the arm level WRS difference, spec minus bare, which is
+a mean over five tasks. Five is a small number of tasks and one task can carry
+the mean, so the difference is reported with an interval rather than as a point
+estimate.
+
+The interval is a paired bootstrap over tasks:
+
+- The five tasks are the resampling unit. Runs within a task are not resampled.
+- Each resample draws five tasks with replacement. The draw is paired: when a
+  task is drawn, both its bare WRS and its spec WRS come with it, so the
+  pairing that makes this a within-task comparison is preserved.
+- For each resample, compute mean(spec WRS) minus mean(bare WRS) over the five
+  drawn tasks. That yields 10000 differences.
+- Resamples: 10000.
+- Seed: 20260809, fixed here and not changed after seeing results.
+- Interval: the 2.5th and 97.5th percentiles of the 10000 differences, a 95
+  percent percentile interval.
+- Implementation: `scripts/bootstrap_wrs.py`, standard library only, using
+  `random.Random(20260809)` so the result is reproducible without numpy. It
+  reads `results/metrics.json` and writes `results/bootstrap.json`. It does not
+  modify `results/metrics.json` or `results/tables.md`.
+
+The same procedure and the same seed are applied to the arm level difference in
+each of the four primitives, reported in an appendix table. The WRS interval is
+the one quoted in the abstract.
+
+Reading rule, fixed in advance: if the 95 percent interval on the WRS
+difference contains zero, the study reports that it did not resolve the
+direction of the effect, whatever the sign of the point estimate. The 0.05 no
+effect threshold above and this interval are reported together, and where they
+disagree, both are stated rather than the more favourable one being chosen.
+
+What this interval is not. Resampling five tasks with replacement gives at most
+a few dozen distinct resample means, so the interval is coarse and lumpy, and
+its endpoints should not be read to two decimal places. It describes how much
+the arm level mean depends on which five tasks happen to be in the suite. It
+says nothing about run to run variance within a task, which is what
+`robust_spread` measures, and it is not a hypothesis test. No p value is
+computed and none will be reported.
 
 ## Analysis decisions made in advance
 
@@ -132,5 +222,10 @@ planned, and none will be reported. The numbers are descriptive.
 
 ## Amendment log
 
+Both amendments below were made before any run executed, so no result was
+visible to anyone at the time they were written.
+
 | Date | Field changed | Reason |
 | --- | --- | --- |
+| 2026-08-09 | Added "Secondary measures: compute". Added `thinking_tokens` alongside `wall_seconds` and `tool_calls` as a per run field in `result.json`. Added `scripts/compute_summary.py` and `results/compute.json` to the design. | Adaptive thinking is a confound. The spec prompt is longer and asks for more work, so it may buy more compute rather than better specification, and a WRS gain would be unattributable. Preregistering compute as a reported measure, and preregistering that a compute gap makes the result confounded, stops that ambiguity being resolved after the fact. |
+| 2026-08-09 | Added "Uncertainty on the arm level WRS difference": paired bootstrap over the five tasks, 10000 resamples, seed 20260809, 95 percent percentile interval, via `scripts/bootstrap_wrs.py` writing `results/bootstrap.json`. Deleted the sentence "No significance test is planned, and none will be reported" from "What counts as no effect". | The arm level difference is a mean over only five tasks, where one task can carry the result, so a point estimate overstates what the study resolved. The deleted sentence directly contradicted the new interval and had to go rather than sit alongside it. The reading rule and the seed are fixed here so neither can be chosen after seeing the numbers. No p value is computed, so the intent of the deleted sentence, that this study runs no hypothesis test, is preserved in the new section. |
