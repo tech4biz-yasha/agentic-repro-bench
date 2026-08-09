@@ -1,4 +1,36 @@
-"""Generate deterministic task data and ground truth. Standard library only."""
+"""Generate deterministic task data and ground truth. Standard library only.
+
+STOP. THIS FILE CONTAINS THE ANSWERS.
+
+Every ground truth value for all five tasks is a literal in the functions
+below. Reading this file is equivalent to reading `tasks/*/ground_truth.json`
+and carries the same consequence under hard rule 1 of CLAUDE.md: once you have
+seen a ground truth value, you cannot execute runs for that task.
+
+The trap is that nothing about this file announces itself. It is the setup
+script named first in the runbook, and it looks like plumbing, so the natural
+reasons to open it are innocent ones. Wanting to match the code style of the
+project is enough. That is how the author of the preregistration for this study
+disqualified themselves from executing any of the 100 runs.
+
+If you are running Phase 1, run this file. Do not read it:
+
+    python3 scripts/make_data.py
+
+If you are executing runs, or orchestrating agents that execute runs, do not
+open this file at all, and do not open it in a session that will later spawn
+those runs. Contamination travels from an orchestrator to the runs it launches.
+
+Safe to read while runs are in flight: `scripts/make_prompts.py` (prompt text
+only), `harness/schema.py`, `harness/metrics.py`, and `harness/runner.py`. None
+of them contains or prints a ground truth value; `runner.truth_for` reads the
+file but the values go straight into scoring.
+
+Editing note. Continuous integration regenerates this file's output and fails
+on `git diff --exit-code`, so any change here that alters a seed, a parameter,
+or a formula silently invalidates the committed tasks. Comment and docstring
+changes are safe. Nothing else is.
+"""
 import csv
 import json
 import math
@@ -19,6 +51,8 @@ def write(task, name, rows, header):
 
 
 def truth(task, obj):
+    # Everything below this line, and every caller of this function, is ground
+    # truth. See the warning at the top of the file before reading further.
     os.makedirs(os.path.join(TASKS, task), exist_ok=True)
     with open(os.path.join(TASKS, task, "ground_truth.json"), "w") as f:
         json.dump(obj, f, indent=2)

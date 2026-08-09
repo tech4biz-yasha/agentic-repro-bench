@@ -2,6 +2,34 @@
 
 Order of operations. Nothing here is optional.
 
+## Read this before you open anything
+
+Two files in this repository contain ground truth, and opening either one
+disqualifies you from executing runs for the tasks concerned, under hard rule 1
+of CLAUDE.md:
+
+- `tasks/*/ground_truth.json`, which is obvious.
+- `scripts/make_data.py`, which is not. Every truth value is a literal in that
+  file. It is the first command in Phase 1 and it looks like plumbing, so the
+  ordinary reasons to open it are innocent ones. Run it, do not read it.
+
+This is not hypothetical. The author of `paper/preregistration.md` opened
+`make_data.py` to check the project's code style, saw all five values, and can
+no longer execute a single run of this study.
+
+Contamination travels downstream. An orchestrator that has seen the answers
+must not spawn the agents that execute runs, even if it passes them nothing but
+a directory path. Start Phase 2 in a session that has read neither file.
+
+Safe to read at any point: `scripts/make_prompts.py`, `harness/schema.py`,
+`harness/metrics.py`, `harness/runner.py`, and the analysis scripts
+`scripts/compute_summary.py` and `scripts/bootstrap_wrs.py`. None contains or
+prints a truth value.
+
+If you do get contaminated, say so and stop, then hand execution to a fresh
+session. A disclosed contamination costs one session. An undisclosed one costs
+the study.
+
 ## Day 1, setup and preregistration
 
 1. `git init && git add -A && git commit -m "harness v0.1.0"`
@@ -48,7 +76,9 @@ Draft against `paper/outline.md`. Every number traceable to
 ## What would make this study worthless
 
 - Runs sharing a context window.
-- Seeing ground truth before execution.
+- Seeing ground truth before execution, whether from
+  `tasks/*/ground_truth.json` or from `scripts/make_data.py`.
+- An orchestrator that has seen ground truth spawning the runs.
 - Retrying a run that looked wrong.
 - Reporting only the arm level averages and hiding a task where the effect
   reversed.
