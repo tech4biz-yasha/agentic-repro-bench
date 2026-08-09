@@ -2,7 +2,17 @@
 
     python3 scripts/compute_summary.py
 
-Reads `runs/<task>/<arm>/run_NN/result.json` and writes `results/compute.json`.
+Reads `runs/<task>/<arm>/run_NN/run_meta.json` and `result.json`, and writes
+`results/compute.json`.
+
+`wall_seconds` and `tool_calls` were originally self reported in `result.json`.
+They are not, because a run cannot observe its own end to end wall clock or
+tool call count from inside its context. The orchestrator now times each run
+from the outside and writes both into that run's `run_meta.json`, and
+`harness.schema` rejects either field in `result.json`. So each compute field
+is taken from `run_meta.json` when present and from `result.json` otherwise.
+The fallback keeps `thinking_tokens` working, which the preregistration still
+carries as an extra key on `result.json`.
 
 This script computes no score. It does not read, write, or otherwise touch
 `results/metrics.json` or `results/tables.md`, and it never opens a ground
@@ -81,23 +91,41 @@ def tasks():
     )
 
 
+def read_json(path, label):
+    """Parse one JSON file, or return None and say why."""
+    if not os.path.exists(path):
+        return None
+    with open(path) as f:
+        try:
+            return json.load(f)
+        except json.JSONDecodeError as e:
+            print("  unreadable %s (%s)" % (label, e))
+            return None
+
+
 def load_results(task, arm):
-    """Every result.json under one task and arm, in run order."""
+    """One compute record per completed run under this task and arm, in run order.
+
+    A run counts as completed when it has a `result.json`, which is the same
+    rule `harness.runner` uses, so the run counts here match the ones in
+    `results/metrics.json`. The compute fields are then overlaid from
+    `run_meta.json`, which is where the orchestrator records them.
+    """
     out = []
     base = os.path.join(RUNS_DIR, task, arm)
     if not os.path.isdir(base):
         return out
     for name in sorted(os.listdir(base)):
-        path = os.path.join(base, name, "result.json")
-        if not os.path.exists(path):
+        rel = "%s/%s/%s" % (task, arm, name)
+        result = read_json(os.path.join(base, name, "result.json"), rel + "/result.json")
+        if result is None:
             continue
-        with open(path) as f:
-            try:
-                obj = json.load(f)
-            except json.JSONDecodeError as e:
-                print("  %s/%s/%s: unreadable result.json (%s)" % (task, arm, name, e))
-                continue
-        out.append(obj)
+        meta = read_json(os.path.join(base, name, "run_meta.json"), rel + "/run_meta.json") or {}
+        record = dict(result)
+        for field in FIELDS:
+            if meta.get(field) is not None:
+                record[field] = meta[field]
+        out.append(record)
     return out
 
 

@@ -1,4 +1,5 @@
 import importlib.util
+import json
 import math
 import os
 
@@ -8,13 +9,17 @@ from harness import metrics, runner, schema
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
-def _load_make_prompts():
-    """scripts/ is not a package, so load the generator by path."""
-    path = os.path.join(ROOT, "scripts", "make_prompts.py")
-    spec = importlib.util.spec_from_file_location("make_prompts", path)
+def _load_script(name):
+    """scripts/ is not a package, so load these by path."""
+    path = os.path.join(ROOT, "scripts", "%s.py" % name)
+    spec = importlib.util.spec_from_file_location(name, path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
+
+
+def _load_make_prompts():
+    return _load_script("make_prompts")
 
 
 def r(v, conf="high", tags=("nonlinear_least_squares",)):
@@ -127,6 +132,49 @@ def test_run_meta_seeds_the_timing_keys_the_schema_refuses():
     for field in schema.ORCHESTRATOR_ONLY:
         assert field in meta
         assert meta[field] is None
+
+
+def test_compute_summary_reads_timing_from_run_meta(tmp_path, monkeypatch):
+    """The timing fields live in run_meta.json now, not result.json."""
+    cs = _load_script("compute_summary")
+    d = tmp_path / "T1_decay_halflife" / "bare" / "run_01"
+    d.mkdir(parents=True)
+    # result.json may not carry the timing fields at all; the schema rejects them.
+    (d / "result.json").write_text(json.dumps(r(2.24)))
+    (d / "run_meta.json").write_text(json.dumps({
+        "task_id": "T1_decay_halflife", "arm": "bare", "run_index": 1,
+        "wall_seconds": 154.6, "tool_calls": 10,
+    }))
+    monkeypatch.setattr(cs, "RUNS_DIR", str(tmp_path))
+
+    records = cs.load_results("T1_decay_halflife", "bare")
+    assert len(records) == 1
+    assert records[0]["wall_seconds"] == 154.6
+    assert records[0]["tool_calls"] == 10
+    assert cs.numbers(records, "wall_seconds") == [154.6]
+    # thinking_tokens is absent from both files, so it stays missing rather
+    # than becoming a zero.
+    assert cs.numbers(records, "thinking_tokens") == []
+
+
+def test_compute_summary_falls_back_to_result_json(tmp_path, monkeypatch):
+    """thinking_tokens is still carried on result.json by the preregistration."""
+    cs = _load_script("compute_summary")
+    d = tmp_path / "T1_decay_halflife" / "spec" / "run_01"
+    d.mkdir(parents=True)
+    result = r(2.24)
+    result["thinking_tokens"] = 4096
+    (d / "result.json").write_text(json.dumps(result))
+    (d / "run_meta.json").write_text(json.dumps({
+        "task_id": "T1_decay_halflife", "arm": "spec", "run_index": 1,
+        "wall_seconds": None, "tool_calls": None,
+    }))
+    monkeypatch.setattr(cs, "RUNS_DIR", str(tmp_path))
+
+    records = cs.load_results("T1_decay_halflife", "spec")
+    assert cs.numbers(records, "thinking_tokens") == [4096]
+    # A null in run_meta.json means nobody measured it, not zero.
+    assert cs.numbers(records, "wall_seconds") == []
 
 
 def test_prompts_inline_both_vocabularies():

@@ -38,13 +38,29 @@ runs have started must be recorded in the amendment log at the bottom.
 - Runs per task per arm: 10.
 - Total runs: 100.
 - Isolation: fresh context per run, no shared memory, interleaved arm order.
-- Harness version: commit `3348aee` ("harness v0.1.0"). The tasks, the prompt
-  generator, the metric code, and the tolerances are all frozen at this commit.
-  Two analysis scripts named in this document, `scripts/compute_summary.py` and
+- Harness version: commit `08cd8ef` ("Seed run_meta.json with null timing keys
+  at init"). This moved off `3348aee` ("harness v0.1.0"), where the study was
+  originally frozen, under the Phase 1 amendments logged at the bottom of this
+  document. Those amendments changed the prompt generator, the result schema
+  and one task statement, all before any study run executed. The tasks, the
+  prompt generator, the metric code, and the tolerances are frozen at
+  `08cd8ef`.
+- What did not change between `3348aee` and `08cd8ef`: `harness/metrics.py` is
+  byte identical across the two commits, and so is every
+  `tasks/*/ground_truth.json`. No metric definition, no tolerance and no
+  scoring path was touched. Verify with
+  `git diff 3348aee 08cd8ef -- harness/metrics.py tasks/*/ground_truth.json`,
+  which returns empty.
+- Two analysis scripts named in this document, `scripts/compute_summary.py` and
   `scripts/bootstrap_wrs.py`, are added before execution. Both are additive:
   they read outputs and write new files, and neither changes a task, a prompt,
   a tolerance, or any scoring path.
-- Test suite: `python3 -m pytest tests -q` passes (12 tests) at this commit.
+- Test suite: `python3 -m pytest tests -q` passes (17 tests) at `08cd8ef`,
+  against 12 tests at `3348aee`. The commit that records these amendments adds
+  two more, covering `scripts/compute_summary.py`, for 19 at the head of this
+  document. It leaves the harness itself untouched, which is why the version
+  above is pinned at `08cd8ef` rather than moved again. No added test asserts
+  anything about any task's answer.
 
 ## Metrics
 
@@ -79,17 +95,22 @@ to make more tool calls. If the spec arm scores higher, the study on its own
 cannot tell whether specification helped or whether the spec arm simply bought
 more compute. So compute is measured and reported, not left implicit.
 
-Every run records three compute fields in `result.json`:
+Three compute fields are recorded per run:
 
-- `wall_seconds`: elapsed seconds for the run, as observed by the agent.
-- `tool_calls`: count of tool invocations the agent made during the run.
+- `wall_seconds`: elapsed seconds for the run, timed by the orchestrator from
+  the moment the subagent is dispatched to the moment it returns.
+- `tool_calls`: count of tool invocations the run made.
 - `thinking_tokens`: thinking tokens consumed by the run.
 
-`wall_seconds` and `tool_calls` are already in the `OPTIONAL` tuple of
-`harness/schema.py`. `thinking_tokens` is not, and is carried as an extra key;
-`schema.validate` checks required fields and value types and does not reject
-unknown keys, so this does not change validation behaviour and the harness is
-not modified.
+`wall_seconds` and `tool_calls` are written by the orchestrator into that run's
+`run_meta.json` once the subagent returns, and `harness/schema.py` rejects
+either field in `result.json`. They were originally self reported by the run
+itself; that was changed before execution, for the reason recorded in the
+amendment log. `thinking_tokens` is carried as an extra key on `result.json` if
+a run can observe it, and is read from `run_meta.json` in preference if the
+orchestrator recorded it there. `schema.validate` does not reject unknown keys,
+so carrying `thinking_tokens` on `result.json` does not change validation
+behaviour.
 
 An honest caveat, recorded before execution rather than discovered after.
 Thinking tokens may not be observable from inside the run. The agent executing
@@ -102,8 +123,8 @@ study actually reports, and the paper says so plainly instead of implying a
 token measurement that was never made.
 
 Compute is summarised per task and per arm by `scripts/compute_summary.py`,
-written and committed before execution, which reads the `result.json` files
-directly and writes `results/compute.json`. It does not touch
+written and committed before execution, which reads the `run_meta.json` and
+`result.json` files directly and writes `results/compute.json`. It does not touch
 `results/metrics.json` or `results/tables.md`, and it does not change any
 score. Median and interquartile range are reported for each field, since a
 single stalled run would drag a mean around.
@@ -222,11 +243,28 @@ computed and none will be reported.
 
 ## Amendment log
 
-Both amendments below were made before any run executed, so no result was
-visible to anyone at the time they were written.
+Every amendment below was made before any study run executed, so no scored
+result was visible to anyone at the time it was written.
+
+The Phase 1 amendments of 2026-08-09 need one piece of provenance stated
+plainly, because they were not written from first principles. They come out of
+a dry run: `run_01` of T1 was executed once in each arm, by two fresh
+subagents, purely to check that the mechanics worked. Both produced a
+`result.json` that failed `harness.runner validate`. Those two run directories
+were read by the orchestrator, the failures are what the amendments respond to,
+and the directories were then deleted, per `RUNBOOK.md`. No ground truth file
+and no `scripts/make_data.py` was opened at any point by the orchestrator or by
+either subagent, nothing was scored, and no value from those two runs is
+carried into the study. The two discarded runs are not part of the 100 and will
+not be reported as data. A reader who thinks a discarded dry run still counts
+as seeing behaviour before fixing the instrument is entitled to that view, and
+this paragraph is here so the judgement is theirs to make.
 
 | Date | Field changed | Reason |
 | --- | --- | --- |
 | 2026-08-09 | Added "Secondary measures: compute". Added `thinking_tokens` alongside `wall_seconds` and `tool_calls` as a per run field in `result.json`. Added `scripts/compute_summary.py` and `results/compute.json` to the design. | Adaptive thinking is a confound. The spec prompt is longer and asks for more work, so it may buy more compute rather than better specification, and a WRS gain would be unattributable. Preregistering compute as a reported measure, and preregistering that a compute gap makes the result confounded, stops that ambiguity being resolved after the fact. |
 | 2026-08-09 | Conduct, no field changed. The author of this document read `scripts/make_data.py`, which carries every ground truth value as a literal, and is therefore disqualified from executing runs for all five tasks under hard rule 1. Execution passes to sessions that have read neither that file nor `tasks/*/ground_truth.json`. | Recorded because it happened before any run executed and no run was affected, so the study stands, but a reader deciding how much to trust these results is entitled to know who was excluded from producing them and why. `scripts/make_data.py` and `RUNBOOK.md` now warn the next person. |
 | 2026-08-09 | Added "Uncertainty on the arm level WRS difference": paired bootstrap over the five tasks, 10000 resamples, seed 20260809, 95 percent percentile interval, via `scripts/bootstrap_wrs.py` writing `results/bootstrap.json`. Deleted the sentence "No significance test is planned, and none will be reported" from "What counts as no effect". | The arm level difference is a mean over only five tasks, where one task can carry the result, so a point estimate overstates what the study resolved. The deleted sentence directly contradicted the new interval and had to go rather than sit alongside it. The reading rule and the seed are fixed here so neither can be chosen after seeing the numbers. No p value is computed, so the intent of the deleted sentence, that this study runs no hypothesis test, is preserved in the new section. |
+| 2026-08-09 | Measurement instrument, no manipulation changed. Phase 1, commit `1c3e410`. `TASK.md` now carries the `METHOD_TAGS` and `CHECK_TAGS` vocabularies inline, generated from `harness.schema`, and no longer points at `harness/schema.py`. `uncertainty` is defined as one standard deviation in both the prompt and the schema. The spec arm now states that the primary method's number is the reported answer and the independent check is a diagnostic. `checks_run` gains a controlled vocabulary, `CHECK_TAGS`, which `schema.validate` now enforces. | The dry run described above failed validation in both arms on invented method tags. `TASK.md` required conformance to `harness/schema.py` while the isolation rules forbade opening it, so all 100 runs would have been guessing at the controlled vocabulary and `method_divergence` would have measured tag invention rather than method choice. The other three changes close reporting ambiguities the two dry run agents each raised unprompted: 1 sigma against a 95 percent interval is a factor of two in a field the spec arm compares routes against, and reporting the cross-check instead of the primary estimate was legal under the old wording and lands about 3 percent away on T1. None of these changes touches a task's substance, a tolerance, or a scoring path. |
+| 2026-08-09 | Manipulation changed, not measurement. Phase 1, commit `1c3e410`. Both arms of T1 now state that the signal has no baseline offset. The bare arm gains one clause, "the signal decays to zero, so there is no baseline offset to fit". The spec arm names the model, `signal = A * exp(-k * t_s)`, and says not to add a constant term. | Logged separately from the row above because this one is different in kind. The other Phase 1 changes alter how a run reports its answer; this one alters the task the run is given, which is the manipulation itself. Whether to fit a constant term was the largest unconstrained fork in the T1 analysis and both dry run agents flagged it, so leaving it open would have put a model selection decision into `robust_spread` as if it were run to run instability. The cost is that the bare arm is now slightly less bare: the bare arm exists to measure what an underspecified prompt produces, and removing one source of underspecification narrows the gap between the arms on T1 specifically. That is a real reduction in the contrast this study is built to measure, it applies to T1 and to no other task, and it is recorded here rather than left for a reader to infer from the diff. The accuracy of the statement was confirmed by Yasha Khandelwal, the author of this document, who read `scripts/make_data.py` on 2026-08-09 and is disqualified from executing runs under hard rule 1 as recorded below. They confirm the generator has no constant term, so the instruction describes the data correctly and biases no run in either arm. The confirmation was made by someone already excluded from execution, and the session that wrote the amendment has still read neither the generator nor any ground truth file, so the exclusion boundary is intact. |
+| 2026-08-09 | Compute measurement relocated. Phase 1, commits `1c3e410` and `08cd8ef`. `wall_seconds` and `tool_calls` are no longer self reported: they are removed from the `OPTIONAL` tuple of `harness/schema.py`, `schema.validate` now rejects either field in `result.json`, `harness.runner init` seeds both as null in each run's `run_meta.json`, and the orchestrator writes the measured values there once a subagent returns. "Secondary measures: compute" is amended to match, and `scripts/compute_summary.py` now reads each compute field from `run_meta.json` in preference to `result.json`. | A run cannot observe its own end to end wall clock or its own tool call count from inside its context. Both dry run agents said so directly, one reporting only the runtime of its own analysis script and the other hand counting its tool calls, which is not a measurement. Self reported numbers would have been noise in the one section of this document that decides whether a spec arm win is reported as confounded, so the fields move to where they can be measured from outside. `scripts/compute_summary.py` had to be amended with them: it read both fields from `result.json`, so leaving it alone would have returned null compute for all 100 runs and made the preregistered confounding rule impossible to apply. The fallback to `result.json` is kept so that `thinking_tokens`, which this document still carries as an extra key there, is unaffected. No scoring path is touched; `results/metrics.json` does not read any compute field. |
