@@ -1,0 +1,7 @@
+{
+  "quantity": "half_life_s",
+  "value": 2.218070977791825,
+  "tolerance_rel": 0.02,
+  "units": "s",
+  "derivation": "tau * ln(2) with tau = 3.2 s used to generate the data"
+}

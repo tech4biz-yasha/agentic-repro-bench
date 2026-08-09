@@ -1,0 +1,7 @@
+{
+  "quantity": "Km_mM",
+  "value": 0.45,
+  "tolerance_rel": 0.1,
+  "units": "mM",
+  "derivation": "Km used to generate the data under a proportional error model"
+}

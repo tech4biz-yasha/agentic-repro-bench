@@ -1,0 +1,7 @@
+{
+  "quantity": "dose_coefficient_adjusted_for_site",
+  "value": -0.8,
+  "tolerance_rel": 0.1,
+  "units": "response per dose unit",
+  "derivation": "true coefficient used to generate the data; the unadjusted fit is positive"
+}

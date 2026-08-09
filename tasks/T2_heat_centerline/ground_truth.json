@@ -1,0 +1,7 @@
+{
+  "quantity": "temperature_at_center_C",
+  "value": 47.4487460379749,
+  "tolerance_rel": 0.01,
+  "units": "C",
+  "derivation": "Fourier series solution, odd terms to n = 199"
+}

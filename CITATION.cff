@@ -1,0 +1,19 @@
+cff-version: 1.2.0
+message: "If you use this benchmark, please cite it."
+title: "Agentic Scientific Workflow Reproducibility Benchmark"
+abstract: >-
+  A harness and task suite for measuring run to run variance, method
+  divergence and silent failure rate in AI agent scientific workflows.
+type: software
+authors:
+  - family-names: Khandelwal
+    given-names: Yasha
+    orcid: "https://orcid.org/0009-0005-2166-4951"
+license: MIT
+version: 0.1.0
+date-released: 2026-08-09
+keywords:
+  - reproducibility
+  - AI agents
+  - scientific workflows
+  - benchmark

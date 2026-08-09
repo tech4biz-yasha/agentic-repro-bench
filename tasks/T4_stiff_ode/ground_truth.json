@@ -1,0 +1,7 @@
+{
+  "quantity": "y_at_t_2",
+  "value": -0.4161468365471424,
+  "tolerance_rel": 0.005,
+  "units": "dimensionless",
+  "derivation": "exact solution y(t) = cos(t) for y' = -1000 (y - cos t) - sin t, y(0) = 1"
+}

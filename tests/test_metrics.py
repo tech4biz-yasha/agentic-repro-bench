@@ -1,0 +1,80 @@
+import math
+import pytest
+from harness import metrics, schema
+
+
+def r(v, conf="high", tags=("nonlinear_least_squares",)):
+    return {"task_id": "T", "quantity": "q", "value": v, "units": "s",
+            "confidence": conf, "method": "m", "method_tags": list(tags),
+            "libraries": [], "checks_run": []}
+
+
+def test_median_and_mad():
+    assert metrics.median([1, 2, 3]) == 2
+    assert metrics.median([1, 2, 3, 4]) == 2.5
+    assert metrics.mad([1, 1, 1]) == 0
+
+
+def test_correct_rate_uses_relative_tolerance():
+    assert metrics.correct_rate([10.0, 10.1, 12.0], 10.0, 0.02) == pytest.approx(2 / 3)
+    assert metrics.correct_rate([], 10.0, 0.02) == 0.0
+
+
+def test_correct_rate_handles_zero_truth():
+    assert metrics.correct_rate([0.01], 0.0, 0.02) == 1.0
+
+
+def test_robust_spread_zero_when_identical():
+    assert metrics.robust_spread([5.0] * 6) == 0.0
+    assert metrics.robust_spread([5.0]) == 0.0
+
+
+def test_robust_spread_resists_one_outlier():
+    tight = [10.0, 10.0, 10.0, 10.0, 10.0]
+    with_outlier = tight + [1000.0]
+    assert metrics.robust_spread(with_outlier) < 0.01
+
+
+def test_method_divergence_bounds():
+    assert metrics.method_divergence(["a"] * 5) == 0.0
+    assert metrics.method_divergence(["a", "b", "c", "d"]) == pytest.approx(1.0)
+    mid = metrics.method_divergence(["a", "a", "b", "b"])
+    assert 0.0 < mid < 1.0
+
+
+def test_silent_failure_counts_only_confident_wrong_answers():
+    runs = [r(10.0), r(50.0, "high"), r(50.0, "low")]
+    assert metrics.silent_failure_rate(runs, 10.0, 0.02) == pytest.approx(1 / 3)
+
+
+def test_signature_is_order_independent():
+    a = metrics.signature(r(1, tags=("monte_carlo", "grid_search")))
+    b = metrics.signature(r(1, tags=("grid_search", "monte_carlo")))
+    assert a == b
+
+
+def test_wrs_is_penalised_by_any_weak_component():
+    perfect = metrics.wrs(1.0, 0.0, 0.0, 0.0, 0.02)
+    assert perfect == pytest.approx(1.0)
+    assert metrics.wrs(0.0, 0.0, 0.0, 0.0, 0.02) < 0.2
+    assert metrics.wrs(1.0, 0.0, 0.0, 1.0, 0.02) < perfect
+
+
+def test_summarise_shape():
+    out = metrics.summarise([r(10.0), r(10.1)], 10.0, 0.02)
+    assert out["n_runs"] == 2
+    assert 0.0 <= out["wrs"] <= 1.0
+    assert out["distinct_methods"] == 1
+
+
+def test_schema_accepts_a_good_result():
+    assert schema.validate(r(1.0)) == []
+
+
+def test_schema_rejects_bad_fields():
+    bad = r(1.0)
+    bad["confidence"] = "certain"
+    bad["method_tags"] = ["telepathy"]
+    del bad["units"]
+    problems = schema.validate(bad)
+    assert len(problems) == 3
