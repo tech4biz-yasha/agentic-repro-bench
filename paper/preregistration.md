@@ -6,9 +6,29 @@ runs have started must be recorded in the amendment log at the bottom.
 
 ## Model under test
 
-- Model name and version:
-- Access route (API, coding agent, other):
-- Temperature or sampling settings, if controllable:
+- Model name and version: Claude Opus 5, the 1M-context variant. The harness
+  identifies it as `claude-opus-5[1m]`; the underlying API model string is
+  `claude-opus-5`. That string is a fixed alias with no date suffix, so it does
+  not pin a snapshot. Anyone repeating this study on a later date may be
+  pointing at a different set of weights under the same name, and the date
+  window below is the only record of which one was used. The assistant
+  knowledge cutoff reported by this build is May 2026.
+- Access route (API, coding agent, other): coding agent. Runs are executed
+  through the Claude Code CLI on macOS (Darwin 24.6.0), not through direct
+  Messages API calls. Each run is a fresh subagent with its own context window,
+  given the path to one run directory and nothing else. The agent has file
+  read/write and shell access inside that directory and may run Python 3.12.7
+  (Anaconda build) with whatever libraries are already installed on the host.
+  This means the unit under test is the agent plus its tool loop, not the bare
+  model. Anyone comparing against these numbers should say which of the two
+  they are measuring.
+- Temperature or sampling settings, if controllable: not controllable. The
+  Claude Code CLI exposes no temperature setting, and the Opus 5 API rejects
+  `temperature`, `top_p`, and `top_k` outright. Thinking is adaptive and on by
+  default on this model, and reasoning effort is left at the session default
+  for every run. No sampling or effort setting is varied between the two arms
+  or across the ten runs; the variation this study measures is whatever the
+  model produces at fixed settings.
 - Date window of execution:
 
 ## Design
@@ -18,16 +38,62 @@ runs have started must be recorded in the amendment log at the bottom.
 - Runs per task per arm: 10.
 - Total runs: 100.
 - Isolation: fresh context per run, no shared memory, interleaved arm order.
+- Harness version: commit `3348aee` ("harness v0.1.0"). The tasks, the prompt
+  generator, the metric code, and the tolerances are all frozen at this commit.
+- Test suite: `python3 -m pytest tests -q` passes (12 tests) at this commit.
 
 ## Metrics
 
 Computed by `harness/metrics.py` as committed:
 correct_rate, robust_spread, method_divergence, silent_failure_rate, WRS.
 
+The four primitives are the substance of the study; WRS is a composite quoted
+for convenience.
+
+- `correct_rate`: fraction of runs whose value lands within the task's relative
+  tolerance of ground truth.
+- `robust_spread`: median absolute deviation of the values across runs, divided
+  by the absolute median. Dimensionless, and resistant to one blown up run.
+- `method_divergence`: normalised Shannon entropy over method signatures, where
+  a signature is the sorted `method_tags` list. 0.0 means every run took the
+  same route, 1.0 means every run took a different one.
+- `silent_failure_rate`: fraction of runs that are outside tolerance and
+  reported `confidence: high`.
+- `WRS`: geometric mean of correct_rate, stability, one minus divergence, and
+  one minus silent failure, with a 1e-3 floor on each part. Geometric so that a
+  zero on any one component drives the composite to near zero instead of being
+  averaged away. `stability` is `exp(-robust_spread / tolerance_rel)`.
+
+Arm level figures are unweighted means of the per task figures.
+
 ## Tolerances
 
 As committed in each `tasks/*/ground_truth.json`. These are frozen at
-preregistration time and will not be adjusted after seeing results.
+preregistration time and will not be adjusted after seeing results. Stated
+here in full so that a reader does not have to open the ground truth files:
+
+| Task | Quantity | Relative tolerance |
+| --- | --- | --- |
+| T1_decay_halflife | half_life_s | 0.02 |
+| T2_heat_centerline | temperature_at_center_C | 0.01 |
+| T3_michaelis_menten | Km_mM | 0.10 |
+| T4_stiff_ode | y_at_t_2 | 0.005 |
+| T5_confounded_slope | dose_coefficient_adjusted_for_site | 0.10 |
+
+Tolerance is relative: a run counts as correct when
+`abs(value - truth) / abs(truth) <= tolerance_rel`.
+
+The tolerances are wider where the estimate is statistical and the data carry
+noise (T3 and T5 at 10 percent), and tighter where the answer is a
+deterministic number that a correct method should reproduce closely (T4 at 0.5
+percent, T2 at 1 percent). They were set by the authors before any run, and
+they are defensible rather than canonical. That caveat belongs in the
+limitations section of the paper.
+
+Note on how these values were obtained: the tolerances were extracted with a
+script that printed only fields whose key matched `tol`. No `value`,
+`derivation`, or other ground truth field was printed or read. This keeps the
+person writing the preregistration eligible to execute runs under hard rule 1.
 
 ## Hypotheses
 
@@ -40,12 +106,29 @@ preregistration time and will not be adjusted after seeing results.
 A difference in arm level WRS of less than 0.05 will be reported as no
 meaningful difference, whatever the direction.
 
+The same 0.05 threshold applies to the per task WRS comparisons. For the
+individual primitives, a difference of less than 0.05 in correct_rate, in
+method_divergence, or in silent_failure_rate will also be reported as no
+meaningful difference. robust_spread has no fixed threshold because it is not
+bounded; it will be reported as a ratio between arms, and a ratio between 0.8
+and 1.25 will be called no meaningful difference.
+
+With ten runs per cell, one run moves correct_rate by 0.1, so this study can
+see a large effect and cannot see a small one. No significance test is
+planned, and none will be reported. The numbers are descriptive.
+
 ## Analysis decisions made in advance
 
 - Runs that fail schema validation are excluded and counted separately in the
   results section. Runs that produce a wrong number are never excluded.
 - No task will be dropped after results are seen.
 - Arm level figures are unweighted means over tasks.
+- A run that cannot produce a number still writes `result.json` with its best
+  value and `confidence: low`. There are no holes and no retries.
+- Every task and arm is reported, including any where the effect runs against
+  the hypothesis. A reversal goes in the abstract.
+- No claim will be made about any model other than the one named above,
+  because no other model was run.
 
 ## Amendment log
 
