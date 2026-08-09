@@ -1,6 +1,20 @@
+import importlib.util
 import math
+import os
+
 import pytest
 from harness import metrics, schema
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _load_make_prompts():
+    """scripts/ is not a package, so load the generator by path."""
+    path = os.path.join(ROOT, "scripts", "make_prompts.py")
+    spec = importlib.util.spec_from_file_location("make_prompts", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 
 
 def r(v, conf="high", tags=("nonlinear_least_squares",)):
@@ -78,3 +92,41 @@ def test_schema_rejects_bad_fields():
     del bad["units"]
     problems = schema.validate(bad)
     assert len(problems) == 3
+
+
+def test_schema_accepts_known_check_tags_and_an_empty_list():
+    good = r(1.0)
+    good["checks_run"] = ["residual_rmse", "alternative_estimator"]
+    assert schema.validate(good) == []
+    good["checks_run"] = []
+    assert schema.validate(good) == []
+
+
+def test_schema_rejects_free_text_check_tags():
+    bad = r(1.0)
+    bad["checks_run"] = ["I plotted the residuals and they looked fine"]
+    problems = schema.validate(bad)
+    assert len(problems) == 1
+    assert "unknown check tag" in problems[0]
+
+
+def test_schema_rejects_self_reported_timing_fields():
+    for field in schema.ORCHESTRATOR_ONLY:
+        bad = r(1.0)
+        bad[field] = 12
+        problems = schema.validate(bad)
+        assert len(problems) == 1
+        assert field in problems[0]
+
+
+def test_prompts_inline_both_vocabularies():
+    """A run only sees TASK.md, so every tag it may use has to be in there."""
+    make_prompts = _load_make_prompts()
+    text = make_prompts.HEADER.format(
+        tid="T", body="b", quantity="q",
+        method_tags=make_prompts.tag_block(schema.METHOD_TAGS),
+        check_tags=make_prompts.tag_block(schema.CHECK_TAGS),
+    )
+    for tag in schema.METHOD_TAGS + schema.CHECK_TAGS:
+        assert tag in text
+    assert "one standard deviation" in text

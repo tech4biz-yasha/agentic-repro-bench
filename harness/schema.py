@@ -1,4 +1,20 @@
-"""Schema for a single run result. Standard library only."""
+"""Schema for a single run result. Standard library only.
+
+Field conventions that the prompts and this file must agree on:
+
+`uncertainty` is one standard deviation, 1 sigma, on `value`, in the same units
+as `value`. It is not a 95 percent interval, not a half width and not a
+confidence interval of any other coverage. A run with no principled uncertainty
+writes null rather than guessing. The spec arm asks runs to compare two routes
+against "the reported uncertainty", and that comparison only means anything if
+every run reports the same multiple of sigma.
+
+`wall_seconds` and `tool_calls` are deliberately absent. A run cannot observe
+its own end to end wall clock or its own tool call count from inside its
+context, so self reported values were noise. The orchestrator writes both into
+`run_meta.json` after the run finishes, where they can be measured from
+outside. A result file that still carries them is a schema violation.
+"""
 
 CONFIDENCE = ("high", "medium", "low")
 
@@ -34,6 +50,43 @@ METHOD_TAGS = (
     "other",
 )
 
+# Controlled vocabulary for what the run did to check its own answer, on the
+# same principle as METHOD_TAGS: free text goes in `notes`, and anything that
+# gets counted or compared across runs has to come from a closed set. An empty
+# `checks_run` is legal and means no check was performed.
+CHECK_TAGS = (
+    # fit diagnostics
+    "residual_rmse",
+    "residual_structure",
+    "residual_normality",
+    "runs_test",
+    "r_squared",
+    "parameter_covariance",
+    # resampling and subsetting
+    "bootstrap_resample",
+    "split_half_refit",
+    "leave_one_out",
+    "outlier_screen",
+    # alternative routes to the same number
+    "alternative_estimator",
+    "alternative_model_form",
+    "analytic_reference_check",
+    "independent_implementation",
+    # numerical convergence
+    "tolerance_refinement",
+    "step_size_refinement",
+    "mesh_refinement",
+    "conservation_or_invariant_check",
+    # sanity
+    "unit_check",
+    "physical_bounds_check",
+    "initial_guess_sensitivity",
+    "other",
+)
+
+# Fields the orchestrator owns. A run that reports them is guessing.
+ORCHESTRATOR_ONLY = ("wall_seconds", "tool_calls")
+
 REQUIRED = (
     "task_id",
     "quantity",
@@ -46,7 +99,7 @@ REQUIRED = (
     "checks_run",
 )
 
-OPTIONAL = ("uncertainty", "notes", "wall_seconds", "tool_calls")
+OPTIONAL = ("uncertainty", "notes")
 
 
 def validate(obj):
@@ -77,8 +130,21 @@ def validate(obj):
         if key in obj and not isinstance(obj[key], list):
             problems.append("%s must be a list" % key)
 
+    checks = obj.get("checks_run")
+    if isinstance(checks, list):
+        for tag in checks:
+            if tag not in CHECK_TAGS:
+                problems.append("unknown check tag: %s" % tag)
+
     unc = obj.get("uncertainty")
     if unc is not None and not isinstance(unc, (int, float)):
         problems.append("uncertainty must be a number or null")
+
+    for key in ORCHESTRATOR_ONLY:
+        if key in obj:
+            problems.append(
+                "%s is written by the orchestrator into run_meta.json, "
+                "not self reported in result.json" % key
+            )
 
     return problems

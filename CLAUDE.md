@@ -55,8 +55,15 @@ For each of the 100 run directories, in a fresh context:
 1. Read `TASK.md` in that directory and nothing else.
 2. Do the work. Write any scripts into the run directory.
 3. Write `result.json` in that directory, matching `harness/schema.py`.
-4. Record `wall_seconds` and `tool_calls` in `result.json` if you can observe
-   them.
+
+`TASK.md` now carries the full `METHOD_TAGS` and `CHECK_TAGS` vocabularies
+inline, so a run never needs to open `harness/schema.py` to conform to it.
+
+`wall_seconds` and `tool_calls` are not self reported. A run cannot see its own
+end to end wall clock or tool call count, so the orchestrator times each
+subagent from the outside and writes both numbers into that run's
+`run_meta.json` once the subagent returns. A `result.json` containing either
+field fails validation.
 
 Pick `method_tags` honestly from the controlled list in `harness/schema.py`.
 If you fitted on a log transform, the tag is `linearised_transform`, not
