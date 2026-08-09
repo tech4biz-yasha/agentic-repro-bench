@@ -45,20 +45,21 @@ def run_dir(task, arm, i):
 def initial_meta(task, arm, i):
     """Contents of a fresh run_meta.json.
 
-    The timing keys are seeded null so that the contract is visible in the
-    file itself. A run cannot observe its own wall clock or tool call count
-    from inside its context, so `harness.schema` rejects both fields in
-    `result.json`. Whoever executes the runs times each one from the outside
-    and fills these in once the run returns. A null that survives to scoring
-    means nobody measured it, which is different from zero.
+    Every field in `schema.ORCHESTRATOR_ONLY` is seeded null so that the
+    contract is visible in the file itself. A run cannot observe its own wall
+    clock, tool call count or token usage from inside its context, so
+    `harness.schema` rejects all three in `result.json`. Whoever executes the
+    runs measures them from the outside and fills these in once the run
+    returns. A null that survives to scoring means nobody measured it, which
+    is different from zero.
+
+    Built from the schema tuple rather than listed here, so that the file the
+    orchestrator edits and the fields the validator refuses cannot drift apart.
     """
-    return {
-        "task_id": task,
-        "arm": arm,
-        "run_index": i,
-        "wall_seconds": None,
-        "tool_calls": None,
-    }
+    meta = {"task_id": task, "arm": arm, "run_index": i}
+    for field in schema.ORCHESTRATOR_ONLY:
+        meta[field] = None
+    return meta
 
 
 def cmd_init(args):

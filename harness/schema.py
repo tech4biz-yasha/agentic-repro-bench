@@ -9,11 +9,19 @@ writes null rather than guessing. The spec arm asks runs to compare two routes
 against "the reported uncertainty", and that comparison only means anything if
 every run reports the same multiple of sigma.
 
-`wall_seconds` and `tool_calls` are deliberately absent. A run cannot observe
-its own end to end wall clock or its own tool call count from inside its
-context, so self reported values were noise. The orchestrator writes both into
-`run_meta.json` after the run finishes, where they can be measured from
-outside. A result file that still carries them is a schema violation.
+The fields in `ORCHESTRATOR_ONLY` are deliberately absent. A run cannot observe
+its own end to end wall clock, its own tool call count, or its own token usage
+from inside its context, so self reported values were noise. The orchestrator
+writes all three into `run_meta.json` after the run finishes, where they can be
+measured from outside. A result file that carries any of them is a schema
+violation.
+
+`subagent_tokens` is the total token count the orchestrator observes for the
+run, prompt and output and thinking together. It is not a thinking only figure
+and must not be reported as one. `thinking_tokens`, which would be that figure,
+is a separate optional key a run may carry on `result.json` if it can somehow
+observe it. `validate` does not reject unknown keys, so it is allowed through,
+and it is expected to be null throughout.
 """
 
 CONFIDENCE = ("high", "medium", "low")
@@ -84,8 +92,10 @@ CHECK_TAGS = (
     "other",
 )
 
-# Fields the orchestrator owns. A run that reports them is guessing.
-ORCHESTRATOR_ONLY = ("wall_seconds", "tool_calls")
+# Fields the orchestrator owns. A run that reports them is guessing. These are
+# seeded null into run_meta.json by `harness.runner init` and filled in from
+# outside once the run returns.
+ORCHESTRATOR_ONLY = ("wall_seconds", "tool_calls", "subagent_tokens")
 
 REQUIRED = (
     "task_id",

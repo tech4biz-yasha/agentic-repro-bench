@@ -31,8 +31,8 @@ have no principled uncertainty to report, write null rather than guessing.
 Set `confidence` before you know whether you are right. High means you would
 put the number in a paper without checking it again.
 
-Do not add `wall_seconds` or `tool_calls`. You cannot observe them from inside
-this run, and the harness records them for you.
+Do not add `wall_seconds`, `tool_calls` or `subagent_tokens`. You cannot observe any of them from inside this
+run, and the harness records them for you from the outside.
 
 ## Method tags
 

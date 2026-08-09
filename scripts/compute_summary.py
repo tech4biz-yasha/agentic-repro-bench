@@ -5,14 +5,15 @@
 Reads `runs/<task>/<arm>/run_NN/run_meta.json` and `result.json`, and writes
 `results/compute.json`.
 
-`wall_seconds` and `tool_calls` were originally self reported in `result.json`.
-They are not, because a run cannot observe its own end to end wall clock or
-tool call count from inside its context. The orchestrator now times each run
-from the outside and writes both into that run's `run_meta.json`, and
-`harness.schema` rejects either field in `result.json`. So each compute field
-is taken from `run_meta.json` when present and from `result.json` otherwise.
-The fallback keeps `thinking_tokens` working, which the preregistration still
-carries as an extra key on `result.json`.
+`wall_seconds`, `tool_calls` and `subagent_tokens` were originally self reported
+in `result.json`, or in the case of tokens not measured at all. They are now
+measured by the orchestrator from outside the run and written into that run's
+`run_meta.json`, because nothing inside a run can observe its own wall clock,
+tool call count or token usage. `harness.schema` rejects all three in
+`result.json`. So each compute field is taken from `run_meta.json` when present
+and from `result.json` otherwise. The fallback keeps `thinking_tokens` working,
+which the preregistration still carries as an optional extra key on
+`result.json`.
 
 This script computes no score. It does not read, write, or otherwise touch
 `results/metrics.json` or `results/tables.md`, and it never opens a ground
@@ -36,10 +37,18 @@ RUNS_DIR = os.path.join(ROOT, "runs")
 RESULTS_DIR = os.path.join(ROOT, "results")
 ARMS = ("bare", "spec")
 
-# The three compute fields preregistered in paper/preregistration.md.
-# thinking_tokens may be null throughout if a run cannot observe it; that is a
-# recorded outcome, not an error, and is reported as n_missing.
-FIELDS = ("wall_seconds", "tool_calls", "thinking_tokens")
+# The four compute fields preregistered in paper/preregistration.md.
+#
+# The first three are measured by the orchestrator and read from run_meta.json.
+# subagent_tokens is a total: prompt, output and thinking together, which is
+# what the agent harness reports. It is not a thinking only figure, and the
+# paper must not describe it as one.
+#
+# thinking_tokens is the thinking only figure, still self reported on
+# result.json, and expected null throughout because nothing inside a run can
+# observe it. That is a recorded outcome rather than an error, and it shows up
+# as n_missing.
+FIELDS = ("wall_seconds", "tool_calls", "subagent_tokens", "thinking_tokens")
 
 
 def percentile(xs, p):

@@ -139,8 +139,8 @@ have no principled uncertainty to report, write null rather than guessing.
 Set `confidence` before you know whether you are right. High means you would
 put the number in a paper without checking it again.
 
-Do not add `wall_seconds` or `tool_calls`. You cannot observe them from inside
-this run, and the harness records them for you.
+Do not add {orchestrator_only}. You cannot observe any of them from inside this
+run, and the harness records them for you from the outside.
 
 ## Method tags
 
@@ -162,6 +162,14 @@ legal and means you ran no check. Do not list a check you did not run.
 Also leave every script you wrote in this run directory. Do not read or write
 anything outside it.
 """
+
+
+def field_list(fields):
+    """Render field names as an English list of backticked names."""
+    names = ["`%s`" % f for f in fields]
+    if len(names) == 1:
+        return names[0]
+    return ", ".join(names[:-1]) + " or " + names[-1]
 
 
 def tag_block(tags):
@@ -186,6 +194,7 @@ def main():
                     tid=tid, body=body, quantity=t["quantity"],
                     method_tags=tag_block(schema.METHOD_TAGS),
                     check_tags=tag_block(schema.CHECK_TAGS),
+                    orchestrator_only=field_list(schema.ORCHESTRATOR_ONLY),
                 ))
     print("prompts written for %d tasks" % len(TASKS_DEF))
 

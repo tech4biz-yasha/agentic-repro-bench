@@ -18,8 +18,15 @@ def _load_script(name):
     return mod
 
 
-def _load_make_prompts():
-    return _load_script("make_prompts")
+def _rendered_prompt():
+    """The TASK.md body a run actually sees, for one dummy task."""
+    mp = _load_script("make_prompts")
+    return mp.HEADER.format(
+        tid="T", body="b", quantity="q",
+        method_tags=mp.tag_block(schema.METHOD_TAGS),
+        check_tags=mp.tag_block(schema.CHECK_TAGS),
+        orchestrator_only=mp.field_list(schema.ORCHESTRATOR_ONLY),
+    )
 
 
 def r(v, conf="high", tags=("nonlinear_least_squares",)):
@@ -143,7 +150,7 @@ def test_compute_summary_reads_timing_from_run_meta(tmp_path, monkeypatch):
     (d / "result.json").write_text(json.dumps(r(2.24)))
     (d / "run_meta.json").write_text(json.dumps({
         "task_id": "T1_decay_halflife", "arm": "bare", "run_index": 1,
-        "wall_seconds": 154.6, "tool_calls": 10,
+        "wall_seconds": 154.6, "tool_calls": 10, "subagent_tokens": 31978,
     }))
     monkeypatch.setattr(cs, "RUNS_DIR", str(tmp_path))
 
@@ -151,10 +158,23 @@ def test_compute_summary_reads_timing_from_run_meta(tmp_path, monkeypatch):
     assert len(records) == 1
     assert records[0]["wall_seconds"] == 154.6
     assert records[0]["tool_calls"] == 10
+    assert records[0]["subagent_tokens"] == 31978
     assert cs.numbers(records, "wall_seconds") == [154.6]
+    assert cs.numbers(records, "subagent_tokens") == [31978]
     # thinking_tokens is absent from both files, so it stays missing rather
-    # than becoming a zero.
+    # than becoming a zero. That is the expected outcome, not a failure.
     assert cs.numbers(records, "thinking_tokens") == []
+
+
+def test_compute_summary_covers_every_orchestrator_field():
+    """A field the orchestrator measures but nobody summarises is wasted."""
+    cs = _load_script("compute_summary")
+    for field in schema.ORCHESTRATOR_ONLY:
+        assert field in cs.FIELDS
+    # The thinking only figure stays a separate field, so that a null there
+    # cannot be quietly satisfied by the subagent token total.
+    assert "thinking_tokens" in cs.FIELDS
+    assert "thinking_tokens" not in schema.ORCHESTRATOR_ONLY
 
 
 def test_compute_summary_falls_back_to_result_json(tmp_path, monkeypatch):
@@ -179,12 +199,13 @@ def test_compute_summary_falls_back_to_result_json(tmp_path, monkeypatch):
 
 def test_prompts_inline_both_vocabularies():
     """A run only sees TASK.md, so every tag it may use has to be in there."""
-    make_prompts = _load_make_prompts()
-    text = make_prompts.HEADER.format(
-        tid="T", body="b", quantity="q",
-        method_tags=make_prompts.tag_block(schema.METHOD_TAGS),
-        check_tags=make_prompts.tag_block(schema.CHECK_TAGS),
-    )
+    text = _rendered_prompt()
     for tag in schema.METHOD_TAGS + schema.CHECK_TAGS:
         assert tag in text
     assert "one standard deviation" in text
+
+
+def test_prompt_names_every_field_the_run_must_not_report():
+    text = _rendered_prompt()
+    for field in schema.ORCHESTRATOR_ONLY:
+        assert "`%s`" % field in text
