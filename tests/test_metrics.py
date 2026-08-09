@@ -3,7 +3,7 @@ import math
 import os
 
 import pytest
-from harness import metrics, schema
+from harness import metrics, runner, schema
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -117,6 +117,16 @@ def test_schema_rejects_self_reported_timing_fields():
         problems = schema.validate(bad)
         assert len(problems) == 1
         assert field in problems[0]
+
+
+def test_run_meta_seeds_the_timing_keys_the_schema_refuses():
+    meta = runner.initial_meta("T1_decay_halflife", "bare", 1)
+    assert meta["task_id"] == "T1_decay_halflife"
+    assert meta["arm"] == "bare"
+    assert meta["run_index"] == 1
+    for field in schema.ORCHESTRATOR_ONLY:
+        assert field in meta
+        assert meta[field] is None
 
 
 def test_prompts_inline_both_vocabularies():

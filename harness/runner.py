@@ -42,6 +42,25 @@ def run_dir(task, arm, i):
     return os.path.join(RUNS_DIR, task, arm, "run_%02d" % i)
 
 
+def initial_meta(task, arm, i):
+    """Contents of a fresh run_meta.json.
+
+    The timing keys are seeded null so that the contract is visible in the
+    file itself. A run cannot observe its own wall clock or tool call count
+    from inside its context, so `harness.schema` rejects both fields in
+    `result.json`. Whoever executes the runs times each one from the outside
+    and fills these in once the run returns. A null that survives to scoring
+    means nobody measured it, which is different from zero.
+    """
+    return {
+        "task_id": task,
+        "arm": arm,
+        "run_index": i,
+        "wall_seconds": None,
+        "tool_calls": None,
+    }
+
+
 def cmd_init(args):
     made = 0
     for task in tasks():
@@ -61,7 +80,7 @@ def cmd_init(args):
                 if os.path.isdir(src_data):
                     shutil.copytree(src_data, os.path.join(d, "data"))
                 with open(os.path.join(d, "run_meta.json"), "w") as f:
-                    json.dump({"task_id": task, "arm": arm, "run_index": i}, f, indent=2)
+                    json.dump(initial_meta(task, arm, i), f, indent=2)
                 made += 1
     print("created %d run directories under %s" % (made, RUNS_DIR))
     print("ground truth is NOT copied into run directories, by design")
